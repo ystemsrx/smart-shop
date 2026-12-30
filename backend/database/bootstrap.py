@@ -1,6 +1,7 @@
 import os
 import sqlite3
 import time
+from pathlib import Path
 
 from . import config
 from .migrations import (
@@ -716,6 +717,16 @@ def init_database():
             config.logger.warning("Failed to create chat_logs indexes: %s", exc)
 
         ensure_admin_accounts(conn)
+        # SQLite has no native table or column comments. Replace the metadata
+        # document in the same transaction without changing business tables.
+        document = Path(__file__).with_name("schema-comments.json").read_text(encoding="utf-8")
+        conn.execute("CREATE TABLE IF NOT EXISTS app_schema_comments (id INTEGER PRIMARY KEY, document TEXT NOT NULL CHECK(json_valid(document)))")
+        conn.execute(
+            "INSERT INTO app_schema_comments (id, document) VALUES (1, ?) "
+            "ON CONFLICT(id) DO UPDATE SET document=excluded.document "
+            "WHERE app_schema_comments.document <> excluded.document",
+            (document,),
+        )
         conn.commit()
         config.logger.info("Database schema initialization completed")
 
